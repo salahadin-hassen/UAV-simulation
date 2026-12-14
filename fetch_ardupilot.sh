@@ -29,13 +29,24 @@ mapfile -t chunks < <(
 total=${#chunks[@]}; i=0
 for c in "${chunks[@]}"; do
   i=$((i+1))
-  # skip chunks whose files are already present and match the index
+  # pre-built firmware for real flight controllers: large and unused by SITL
+  case "$c" in Tools/bootloaders*) continue ;; esac
   # a successful checkout adds the chunk to the index, so indexed == done
   [ -n "$(git ls-files -- "$c" | head -1)" ] && continue
   echo "[$i/$total] $c"
   retry git checkout HEAD -- "$c" || { echo "FAILED chunk $c"; exit 1; }
 done
-retry git checkout HEAD -- . || exit 1
+# final pass over top-level entries (everything except the skipped bootloaders)
+for top in $(git ls-tree --name-only HEAD); do
+  [ "$(git cat-file -t HEAD:"$top")" = commit ] && continue
+  if [ "$top" = Tools ]; then
+    for t in $(git ls-tree --name-only HEAD Tools/ | grep -v '^Tools/bootloaders$'); do
+      [ -n "$(git ls-files -- "$t" | head -1)" ] || retry git checkout HEAD -- "$t" || exit 1
+    done
+  else
+    [ -n "$(git ls-files -- "$top" | head -1)" ] || retry git checkout HEAD -- "$top" || exit 1
+  fi
+done
 echo "source tree complete"
 
 # Submodules SITL needs (ChibiOS, gbenchmark etc. are skipped — not used for SITL).

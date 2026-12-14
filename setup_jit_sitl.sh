@@ -6,6 +6,18 @@ log() { echo -e "\n=== $* ===\n"; }
 # slow/unstable link: make apt and pip retry instead of failing
 echo 'Acquire::Retries "20"; Acquire::http::Timeout "120"; Acquire::https::Timeout "120";' | sudo tee /etc/apt/apt.conf.d/80-retries >/dev/null
 export PIP_DEFAULT_TIMEOUT=180 PIP_RETRIES=20
+# SITL does not need the STM32 (real flight-controller) toolchain: skip its ~140 MB download
+export DO_AP_STM_ENV=0
+
+# Offline package bundle (see jit_offline/README.txt): preload apt's cache so nothing is re-downloaded
+OFFLINE=$(ls -d /mnt/c/Users/*/Downloads/jit_offline 2>/dev/null | head -1)
+use_offline_debs() {
+  if [ -n "$OFFLINE" ] && ls "$OFFLINE"/debs/*.deb >/dev/null 2>&1; then
+    echo "using offline debs from $OFFLINE/debs ($(ls "$OFFLINE"/debs/*.deb | wc -l) files)"
+    sudo cp -n "$OFFLINE"/debs/*.deb /var/cache/apt/archives/
+  fi
+}
+use_offline_debs
 
 # ---- Step 2A: ArduPilot SITL ----
 log "apt update/upgrade + base tools"
@@ -34,6 +46,10 @@ sudo DEBIAN_FRONTEND=noninteractive apt-get install -y gz-harmonic libgz-sim8-de
 
 log "build ardupilot_gazebo"
 cd ~
+if [ ! -f ~/ardupilot_gazebo/CMakeLists.txt ] && [ -f "$OFFLINE/extra/ardupilot_gazebo-main.zip" ]; then
+  rm -rf ~/ardupilot_gazebo ~/ardupilot_gazebo-main
+  python3 -I -m zipfile -e "$OFFLINE/extra/ardupilot_gazebo-main.zip" ~ && mv ~/ardupilot_gazebo-main ~/ardupilot_gazebo
+fi
 for n in 1 2 3 4 5 6 7 8; do [ -f ~/ardupilot_gazebo/CMakeLists.txt ] && break
   rm -rf ~/ardupilot_gazebo; git clone --depth 1 https://github.com/ArduPilot/ardupilot_gazebo.git || sleep 15; done
 mkdir -p ~/ardupilot_gazebo/build && cd ~/ardupilot_gazebo/build
